@@ -15,6 +15,41 @@ in
 
     package = lib.mkPackageOption pkgs "hyprscratch" { nullable = true; };
 
+    configType = lib.mkOption {
+      type = lib.types.enum [
+        "hyprlang"
+        "lua"
+      ];
+      inherit
+        (lib.hm.deprecations.mkStateVersionOptionDefault {
+          inherit (config.home) stateVersion;
+          since = "27.05";
+          optionPath = [
+            "services"
+            "hyprscratch"
+            "configType"
+          ];
+          legacy.value = "hyprlang";
+          current.value = "lua";
+        })
+        default
+        defaultText
+        ;
+      description = ''
+        The type of configuration to generate.
+
+        - `hyprlang` writes {file}`$XDG_CONFIG_HOME/hypr/hyprconf.conf`.
+        - `lua` writes in {file}`$XDG_CONFIG_HOME/hypr/hyprland.lua`.
+
+        Configuration with hyprlang is deprecated, it is recommended that you
+        migrate your config to the new lua one.
+
+        > [!TIP]
+        > Multiple options which where previously strings now are attribute sets.
+        > (examples: `global_options`, `global_rules`, scratchpads' `options` and `rules`)
+      '';
+    };
+
     settings = lib.mkOption {
       type =
         with lib.types;
@@ -38,26 +73,48 @@ in
       description = ''
         Hyprscratch configuration written in Nix.
       '';
+      # FIXME: bad example in groups.tui
       example = lib.literalExpression ''
-        {
-          # Optional globals that apply to all scratchpads
-          daemon_options = "clean";
-          global_options = "special";
-          global_rules = "size 90% 90%";
+        daemon = {
+          clean = true;
+          eager = true;
+        };
+        global_options.persist = true;
+        global_rules.size = [1280 720];
 
-          name = {
-              # Mandatory fields
-              command = "command";
-
-              # At least one is mandatory, title takes priority
-              title = "title";
-              class = "class";
-
-              # Optional fields
-              options = "option1 option2 option3";
-              rules = "rule1;rule2;rule3";
+        scratchpads = {
+          term = {
+            title = "terminal";
+            command = "alacritty --title terminal";
+            rules.size = [700 800];
           };
-        }
+          browser = {
+            class = "firefox";
+            command = "firefox";
+            options = {
+              special = true;
+              monitor = "1";
+            };
+          };
+        };
+
+        groups = {
+          tui = {
+            # "term";
+            btop = {
+              title = "btop";
+              command = "alacritty --title btop";
+              options = {
+                persist = true;
+                pin = true;
+              };
+              rules = {
+                size = [700 800];
+                move = [0 0];
+              };
+            };
+          };
+        };
       '';
     };
 
@@ -85,7 +142,7 @@ in
         Description = "Hyprscratch: Improved scratchpad functionality for Hyprland";
         After = [ cfg.systemdTarget ];
         PartOf = [ cfg.systemdTarget ];
-        X-Restart-Triggers = lib.mkIf (cfg.settings != { }) [
+        X-Restart-Triggers = lib.mkIf (cfg.configType == "hyprlang" && cfg.settings != { }) [
           "${config.xdg.configFile."hypr/hyprscratch.conf".source}"
         ];
       };
@@ -97,14 +154,28 @@ in
       };
     };
 
-    xdg.configFile."hypr/hyprscratch.conf" = lib.mkIf (cfg.settings != { }) {
-      # Hyprscratch resolves a group's `name` only against scratchpads defined above it.
-      text =
-        let
-          groups = lib.filterAttrs (name: _: lib.hasPrefix "group:" name) cfg.settings;
-        in
-        lib.hm.generators.toHyprconf { attrs = removeAttrs cfg.settings (lib.attrNames groups); }
-        + lib.hm.generators.toHyprconf { attrs = groups; };
+    xdg.configFile."hypr/hyprscratch.conf" =
+      lib.mkIf (cfg.configType == "hyprlang" && cfg.settings != { })
+        {
+          # Hyprscratch resolves a group's `name` only against scratchpads defined above it.
+          text =
+            let
+              groups = lib.filterAttrs (name: _: lib.hasPrefix "group:" name) cfg.settings;
+            in
+            lib.hm.generators.toHyprconf { attrs = removeAttrs cfg.settings (lib.attrNames groups); }
+            + lib.hm.generators.toHyprconf { attrs = groups; };
+        };
+
+    xdg.configFile."hypr/hyprscratch.lua" = lib.mkIf (cfg.configType == "lua") {
+      source = "${cfg.package}/share/hypr/hyprscratch.lua";
+    };
+
+    wayland.windowManager.hyprland = lib.mkIf (cfg.configType == "lua" && cfg.settings != { }) {
+      settings.hsc._var = lib.generators.mkLuaInline "require('hyprscratch')";
+
+      extraConfig = ''
+        hsc.setup(${lib.generators.toLua { } cfg.settings})
+      '';
     };
   };
 }

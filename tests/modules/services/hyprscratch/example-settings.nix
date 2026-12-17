@@ -2,6 +2,7 @@
   # This is not a working example
   services.hyprscratch = {
     enable = true;
+    configType = "hyprlang";
     settings = {
       daemon_options = "clean";
       global_options = "special";

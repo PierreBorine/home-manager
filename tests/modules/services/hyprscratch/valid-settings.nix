@@ -3,6 +3,7 @@
   # https://github.com/sashetophizika/hyprscratch/blob/master/test_configs/test_hyprlang.conf
   services.hyprscratch = {
     enable = true;
+    configType = "hyprlang";
     settings = {
       btop = {
         class = "btop";
