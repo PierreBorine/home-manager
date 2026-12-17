@@ -10,6 +10,12 @@ in
 {
   meta.maintainers = [ lib.maintainers.pierreborine ];
 
+  imports = [
+    (lib.mkRemovedOptionModule [ "services" "hyprscratch" "systemdTarget" ] ''
+      The systemd service was removed, Hyprscratch now starts its daemon through its lua helper.
+    '')
+  ];
+
   options.services.hyprscratch = {
     enable = lib.mkEnableOption "Hyprscratch, improved scratchpad functionality for Hyprland";
 
@@ -117,14 +123,6 @@ in
         };
       '';
     };
-
-    systemdTarget = lib.mkOption {
-      type = lib.types.str;
-      default = config.wayland.systemd.target;
-      defaultText = lib.literalExpression "config.wayland.systemd.target";
-      example = "hyprland-session.target";
-      description = "Systemd target to bind to.";
-    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -133,26 +131,6 @@ in
     ];
 
     home.packages = lib.mkIf (cfg.package != null) [ cfg.package ];
-
-    systemd.user.services.hyprscratch = lib.mkIf (cfg.package != null) {
-      Install.WantedBy = [ cfg.systemdTarget ];
-
-      Unit = {
-        ConditionEnvironment = "WAYLAND_DISPLAY";
-        Description = "Hyprscratch: Improved scratchpad functionality for Hyprland";
-        After = [ cfg.systemdTarget ];
-        PartOf = [ cfg.systemdTarget ];
-        X-Restart-Triggers = lib.mkIf (cfg.configType == "hyprlang" && cfg.settings != { }) [
-          "${config.xdg.configFile."hypr/hyprscratch.conf".source}"
-        ];
-      };
-
-      Service = {
-        ExecStart = "${lib.getExe cfg.package} init";
-        Restart = "always";
-        RestartSec = "10";
-      };
-    };
 
     xdg.configFile."hypr/hyprscratch.conf" =
       lib.mkIf (cfg.configType == "hyprlang" && cfg.settings != { })
